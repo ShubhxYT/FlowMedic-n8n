@@ -18,6 +18,7 @@ def config(**overrides):
         "outbound_destinations": json.dumps(
             [{"origin": "https://n8n.example.test"}, {"origin": "https://api.example.test"}]
         ),
+        "outbound_allow_all": False,
     }
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -64,6 +65,25 @@ def test_policy_requires_egress_acknowledgement_and_allowlist(monkeypatch):
     policy = OutboundPolicy(config())
     with pytest.raises(ServiceError) as error:
         asyncio.run(policy.validate("https://other.example.test"))
+    assert error.value.code == "outbound_destination_forbidden"
+
+
+def test_allow_all_permits_any_destination(monkeypatch):
+    def fail_resolver(*args, **kwargs):
+        raise AssertionError("DNS lookup should not run when allow-all is enabled")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail_resolver)
+    policy = OutboundPolicy(
+        config(
+            outbound_allow_all=True,
+            outbound_egress_enforced=False,
+            outbound_destinations="not json",
+        )
+    )
+    for value in ("https://opencode.ai/inference/go/openai/v1", "http://127.0.0.1:5678"):
+        assert asyncio.run(policy.validate(value)) == value
+    with pytest.raises(ServiceError) as error:
+        asyncio.run(policy.validate("ftp://opencode.ai"))
     assert error.value.code == "outbound_destination_forbidden"
 
 

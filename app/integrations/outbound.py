@@ -58,12 +58,16 @@ class Destination:
 
 class OutboundPolicy:
     def __init__(self, config):
+        self.allow_all = bool(getattr(config, "outbound_allow_all", False))
         self.allow_http = bool(
-            config.deployment_environment == "development" and config.outbound_allow_local_http
+            self.allow_all
+            or (config.deployment_environment == "development" and config.outbound_allow_local_http)
         )
         self.production = config.deployment_environment == "production"
         self.egress_enforced = config.outbound_egress_enforced
         self.destinations: dict[tuple[str, str, int], Destination] = {}
+        if self.allow_all:
+            return
         try:
             entries = json.loads(config.outbound_destinations)
             if not isinstance(entries, list):
@@ -97,6 +101,8 @@ class OutboundPolicy:
 
     async def validate(self, value: str) -> str:
         base = canonical_base(value, allow_http=self.allow_http)
+        if self.allow_all:
+            return base
         scheme, host, port = self.origin(base)
         approved = self.destinations.get((scheme, host, port))
         if approved is None:
