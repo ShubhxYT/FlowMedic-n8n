@@ -310,6 +310,7 @@ key, or service token in any `NEXT_PUBLIC_` variable.
 | `CONNECTION_POLL_CONCURRENCY` | `4` | Shared polling concurrency bound; 1–16 |
 | `DEPLOYMENT_ENVIRONMENT` | `production` | `development` or `production` |
 | `OUTBOUND_DESTINATIONS` | `[]` | JSON list of `{"origin": "...", "allow_private": false}` entries |
+| `OUTBOUND_ALLOW_ALL` | `false` | Allow every outbound destination (skips allowlist and DNS/IP checks) |
 | `OUTBOUND_ALLOW_LOCAL_HTTP` | `false` | Development-only HTTP destinations |
 | `OUTBOUND_EGRESS_ENFORCED` | `false` | Acknowledges deployment-level egress controls; required in production |
 | `DEMO_MODE` | `false` | Synthetic, credentials-free demo; cannot be combined with n8n or AI keys |
