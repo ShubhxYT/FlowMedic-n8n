@@ -1,6 +1,7 @@
 import asyncio
 import ipaddress
 import json
+import secrets
 import socket
 from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
@@ -142,6 +143,18 @@ class OutboundHTTP:
         self.client = client
         self.policy = policy
         self.timeout = min(timeout, 30)
+        self.session_id = f"ses_flowmedic_{secrets.token_hex(12)}"
+
+    def _request_headers(self, base: str, headers) -> dict:
+        merged = {
+            "Accept": "application/json",
+            "User-Agent": "flowmedic/1.0",
+            **(headers or {}),
+        }
+        host = urlsplit(base).hostname or ""
+        if host == "opencode.ai" or host.endswith(".opencode.ai"):
+            merged.setdefault("x-opencode-session", self.session_id)
+        return merged
 
     async def request(
         self, method: str, base_url: str, path: str, *, headers=None, guard=None, **kwargs
@@ -156,7 +169,7 @@ class OutboundHTTP:
                 request = httpx.Request(
                     method,
                     base + path,
-                    headers={"Accept": "application/json", **(headers or {})},
+                    headers=self._request_headers(base, headers),
                     extensions={"timeout": httpx.Timeout(self.timeout).as_dict()},
                     **kwargs,
                 )
