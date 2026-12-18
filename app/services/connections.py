@@ -29,7 +29,7 @@ def structured_probe(model: str) -> dict:
     return {
         "model": model,
         "messages": [{"role": "user", "content": "Return an object with ok set to true."}],
-        "max_completion_tokens": 32,
+        "max_completion_tokens": 512,
         "response_format": {
             "type": "json_schema",
             "json_schema": {
@@ -441,6 +441,8 @@ class ConnectionService:
             headers={"Authorization": "Bearer " + key},
             guard=guard,
         )
+        if response.status_code == 404:
+            return await self._probe_model_list(base, key, effective["model"], guard)
         if response.status_code in {405, 501}:
             raise ServiceError(
                 "ai_access_test_unsupported",
@@ -458,6 +460,29 @@ class ConnectionService:
                 "This provider does not expose a compatible model access endpoint",
                 422,
             ) from None
+        return "model_access", "The tested key can access the selected model."
+
+    async def _probe_model_list(self, base, key, model, guard):
+        response = await self.outbound.get(
+            base,
+            "/models",
+            headers={"Authorization": "Bearer " + key},
+            guard=guard,
+        )
+        self._check(response)
+        try:
+            data = response.json()
+            items = data.get("data") if isinstance(data, dict) else None
+            if not isinstance(items, list):
+                raise ValueError
+        except (ValueError, TypeError):
+            raise ServiceError(
+                "ai_access_test_unsupported",
+                "This provider does not expose a compatible model access endpoint",
+                422,
+            ) from None
+        if not any(isinstance(item, dict) and item.get("id") == model for item in items):
+            raise ServiceError("connection_test_failed", "Connection test failed", 422)
         return "model_access", "The tested key can access the selected model."
 
     async def test_candidate(self, context, kind: str, payload) -> ConnectionTestResult:

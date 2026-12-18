@@ -87,6 +87,28 @@ def test_allow_all_permits_any_destination(monkeypatch):
     assert error.value.code == "outbound_destination_forbidden"
 
 
+def test_opencode_requests_include_session_and_user_agent(monkeypatch):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"data": []})
+
+    async def runner():
+        transport = httpx.MockTransport(handler)
+        client = httpx.AsyncClient(transport=transport, trust_env=False)
+        policy = OutboundPolicy(config(outbound_allow_all=True))
+        http = OutboundHTTP(client, policy)
+        await http.get("https://opencode.ai/inference/go/openai/v1", "/models")
+        await http.get("https://n8n.example.test", "/x")
+        await client.aclose()
+
+    asyncio.run(runner())
+    assert seen[0].headers["user-agent"] == "flowmedic/1.0"
+    assert seen[0].headers["x-opencode-session"].startswith("ses_")
+    assert "x-opencode-session" not in seen[1].headers
+
+
 def test_policy_rejects_private_link_local_and_mapped_addresses(monkeypatch):
     policy = OutboundPolicy(config())
     for resolver in (private_dns, mapped_dns):

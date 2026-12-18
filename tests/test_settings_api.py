@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.core.config import Settings
 from app.main import create_app
 from app.models.connections import N8nInstance
+from app.services.connections import structured_probe
 
 PASSWORD = "test-password-123456"
 ORIGIN = "http://localhost:3000"
@@ -34,6 +35,7 @@ def settings_for(keyring: str):
                 {"origin": "https://n8n.example.test"},
                 {"origin": "https://n8n2.example.test"},
                 {"origin": "https://api.example.test"},
+                {"origin": "https://opencode.ai"},
             ]
         ),
     )
@@ -53,11 +55,15 @@ def harness(monkeypatch):
             if request.headers.get("x-n8n-api-key") == "bad-key":
                 return httpx.Response(401, json={"message": "denied"})
             return httpx.Response(200, json={"data": [], "nextCursor": None})
+        if path.endswith("/models"):
+            return httpx.Response(
+                200, json={"data": [{"id": "probe-model"}, {"id": "deepseek-v4.1-flash"}]}
+            )
         if "/models/" in path:
             model = path.rsplit("/", 1)[-1]
-            if model == "missing-model":
-                return httpx.Response(404, json={"error": "missing"})
-            return httpx.Response(200, json={"id": model})
+            if model == "probe-model":
+                return httpx.Response(200, json={"id": model})
+            return httpx.Response(404, json={"error": "missing"})
         if path.endswith("/chat/completions"):
             return httpx.Response(
                 200, json={"choices": [{"message": {"content": '{"ok": true}'}}]}
@@ -456,6 +462,45 @@ def test_ai_default_mock_and_structured_output(harness):
     assert mock.status_code == 200
     assert mock.json()["capability"] == "mock"
     assert calls == []
+
+
+def test_model_access_falls_back_to_model_list(harness):
+    client, calls = harness
+    signup(client)
+    result = client.post(
+        "/api/v1/settings/ai-providers/test",
+        json={
+            "candidate": {
+                "name": "OpenCode",
+                "base_url": "https://opencode.ai/inference/go/openai/v1",
+                "model": "deepseek-v4.1-flash",
+                "kind": "openai-compatible",
+                "api_key": "oc-secret-fixture",
+            }
+        },
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["capability"] == "model_access"
+    assert any(url.endswith("/go/openai/v1/models") for _, url in calls)
+
+    absent = client.post(
+        "/api/v1/settings/ai-providers/test",
+        json={
+            "candidate": {
+                "name": "OpenCode",
+                "base_url": "https://opencode.ai/inference/go/openai/v1",
+                "model": "not-listed",
+                "kind": "openai-compatible",
+                "api_key": "oc-secret-fixture",
+            }
+        },
+    )
+    assert absent.status_code == 422
+    assert absent.json()["error"]["code"] == "connection_test_failed"
+
+
+def test_structured_probe_allows_reasoning_models():
+    assert structured_probe("deepseek-v4.1-flash")["max_completion_tokens"] >= 512
 
 
 def test_oversized_body_rejected_before_validation(harness):
